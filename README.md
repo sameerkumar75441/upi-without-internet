@@ -1,6 +1,14 @@
-# UPI Offline Mesh - MERN Demo
+# MeshPay - MERN Demo Wallet with Offline Mesh
 
 An encrypted offline payment-mesh simulation. A payment packet is encrypted, forwarded through virtual devices, uploaded by a bridge node, and settled exactly once. It is **not real UPI, Bluetooth, or bank integration**.
+
+## Wallet features
+
+- Email/password account signup and sign-in, plus seeded demo wallets (PIN `1234`).
+- Wallet balances, demo top-ups, PIN-protected simulated transfers, and a transaction ledger.
+- Beneficiary management, a demo admin overview, and Socket.IO dashboard refreshes.
+- Offline mesh payment with encrypted packet injection, gossip rounds, bridge upload, and deferred settlement.
+- All balances and transfers are simulated. This project does not connect to banks or real payment networks.
 
 ## Stack
 

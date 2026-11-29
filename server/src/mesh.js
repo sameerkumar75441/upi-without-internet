@@ -46,7 +46,9 @@ export function inject(deviceId, packet) {
   d.packets.set(packet.packetId, packet);
 }
 export function state(cacheSize) {
+  const bridge = devices.get("phone-bridge");
   return {
+    pendingPackets: bridge?.packets.size || 0,
     devices: [...devices.values()].map((d) => ({
       deviceId: d.deviceId,
       hasInternet: d.hasInternet,
