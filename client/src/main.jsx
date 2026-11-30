@@ -1,20 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { io } from 'socket.io-client';
 import './styles.css';
+import { apiClient as api, jsonRequest as json } from './services/apiClient.js';
+import { createSocketClient } from './services/socketClient.js';
+import { money } from './utils/formatters.js';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
-const SOCKET_URL = API.replace(/\/api\/?$/, '');
-const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-async function api(path, options = {}) {
-  const token = localStorage.getItem('meshpay_token');
-  const headers = { ...(options.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-  const response = await fetch(`${API}${path}`, { ...options, headers });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || 'Request failed');
-  return body;
-}
-const json = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 function App() {
   const [accounts, setAccounts] = useState([]), [transactions, setTransactions] = useState([]), [mesh, setMesh] = useState(null);
@@ -44,7 +34,7 @@ function App() {
     const saved = localStorage.getItem('meshpay_demo_user');
     if (saved) { try { const account = JSON.parse(saved); if(account?.vpa) { setSelected(account.vpa); setAuthReady(true); } } catch { localStorage.removeItem('meshpay_demo_user'); } }
     refresh().catch(e => { setNotice(e.message); setNoticeType('error'); });
-    const socket = io(SOCKET_URL);
+    const socket = createSocketClient();
     socket.on('connect', () => setConnected(true)); socket.on('disconnect', () => setConnected(false));
     socket.on('mesh:update', update => { refresh().catch(() => {}); if (update.type === 'transaction:settled') { setNotice('A demo payment was settled successfully.'); setNoticeType('success'); } });
     socket.on('wallet:update', () => refresh().catch(() => {}));

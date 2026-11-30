@@ -1,0 +1,18 @@
+const splitOrigins = value => value.split(",").map(origin => origin.trim()).filter(Boolean);
+
+export const env = {
+  port: Number(process.env.PORT || 8080),
+  mongodbUri: process.env.MONGODB_URI || "mongodb://localhost:27017/upi_mesh?replicaSet=rs0",
+  packetMaxAgeSeconds: Number(process.env.PACKET_MAX_AGE_SECONDS || 86400),
+  idempotencyTtlSeconds: Number(process.env.IDEMPOTENCY_TTL_SECONDS || 86400),
+  allowedOrigins: splitOrigins(process.env.CORS_ORIGIN || "http://127.0.0.1:5173,http://localhost:5173"),
+};
+
+export const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || env.allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error("Origin not allowed by CORS"));
+  },
+  methods: ["GET", "POST"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Bridge-Node-Id", "X-Hop-Count"],
+};
