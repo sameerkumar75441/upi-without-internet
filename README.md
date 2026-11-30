@@ -35,6 +35,10 @@ cd server; npm install; npm run dev
 cd client; npm install; npm run dev
 ```
 
+For authentication, set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` in `server/.env`. They must be different long random values. The refresh token is kept in an HTTP-only cookie; the short-lived access token stays only in browser memory.
+
+Demo users are seeded as simulation accounts. Use one of the demo email addresses such as `alice.demo@meshpay.local`, with password `DemoPassword123`. Alice has the demo admin role. Every demo wallet uses PIN `1234`.
+
 Open `http://localhost:5173`. All demo accounts use PIN `1234`.
 
 ## Deployment

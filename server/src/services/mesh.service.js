@@ -15,7 +15,7 @@ export function createPacket(senderVpa, receiverVpa, amount, pin, ttl, encrypt) 
     packetId: crypto.randomUUID(),
     ttl,
     createdAt: Date.now(),
-    ciphertext: encrypt({ senderVpa, receiverVpa, amount: Number(amount), pinHash: crypto.createHash("sha256").update(String(pin)).digest("hex"), nonce: crypto.randomUUID(), signedAt: Date.now() }),
+    ciphertext: encrypt({ senderVpa, receiverVpa, amount: Number(amount), pin: String(pin), nonce: crypto.randomUUID(), signedAt: Date.now() }),
   };
 }
 

@@ -6,6 +6,11 @@ export const env = {
   packetMaxAgeSeconds: Number(process.env.PACKET_MAX_AGE_SECONDS || 86400),
   idempotencyTtlSeconds: Number(process.env.IDEMPOTENCY_TTL_SECONDS || 86400),
   allowedOrigins: splitOrigins(process.env.CORS_ORIGIN || "http://127.0.0.1:5173,http://localhost:5173"),
+  jwtAccessSecret: process.env.JWT_ACCESS_SECRET || "development-only-change-this-access-secret",
+  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || "development-only-change-this-refresh-secret",
+  accessTokenMinutes: Number(process.env.ACCESS_TOKEN_MINUTES || 15),
+  refreshTokenDays: Number(process.env.REFRESH_TOKEN_DAYS || 14),
+  cookieSecure: process.env.NODE_ENV === "production",
 };
 
 export const corsOptions = {
@@ -15,4 +20,5 @@ export const corsOptions = {
   },
   methods: ["GET", "POST"],
   allowedHeaders: ["Content-Type", "Authorization", "X-Bridge-Node-Id", "X-Hop-Count"],
+  credentials: true,
 };

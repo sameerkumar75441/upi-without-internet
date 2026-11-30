@@ -4,6 +4,7 @@ import './styles.css';
 import { apiClient as api, jsonRequest as json } from './services/apiClient.js';
 import { createSocketClient } from './services/socketClient.js';
 import { money } from './utils/formatters.js';
+import { getAccessToken, setAccessToken } from './services/authSession.js';
 
 
 function App() {
@@ -15,25 +16,19 @@ function App() {
   const [amount, setAmount] = useState('250'), [to, setTo] = useState('bob@demo'), [pin, setPin] = useState('1234'), [addAmount, setAddAmount] = useState('1000');
   const [newContact, setNewContact] = useState('');
   const refresh = async () => {
-    if (!localStorage.getItem('meshpay_token')) {
-      const demo = await api('/auth/demo');
-      setAccounts(demo.accounts);
-      return;
-    }
+    if (!getAccessToken()) return;
     const [a,t,m] = await Promise.all([api('/accounts'), api('/transactions'), api('/mesh/state')]);
     setAccounts(a); setTransactions(t); setMesh(m);
     if (!a.some(x => x.vpa === selected) && a[0]) setSelected(a[0].vpa);
   };
   const authenticate = async (path, body) => {
     setAuthBusy(true);
-    try { const result = await api(path, json(body)); localStorage.setItem('meshpay_demo_user', JSON.stringify(result.account)); localStorage.setItem('meshpay_token', result.token); setSelected(result.account.vpa); setAccounts(current => current.some(a=>a.vpa===result.account.vpa)?current:[...current,result.account]); setAuthReady(true); await refresh(); }
+    try { const result = await api(path, json(body)); setAccessToken(result.accessToken); const account = { vpa: result.wallet.vpa, holderName: result.user.fullName, balance: result.wallet.balance }; setSelected(account.vpa); setAccounts(current => current.some(a=>a.vpa===account.vpa)?current:[...current,account]); setAuthReady(true); await refresh(); }
     catch(e) { setNotice(e.message); setNoticeType('error'); }
     finally { setAuthBusy(false); }
   };
   useEffect(() => {
-    const saved = localStorage.getItem('meshpay_demo_user');
-    if (saved) { try { const account = JSON.parse(saved); if(account?.vpa) { setSelected(account.vpa); setAuthReady(true); } } catch { localStorage.removeItem('meshpay_demo_user'); } }
-    refresh().catch(e => { setNotice(e.message); setNoticeType('error'); });
+    api('/auth/refresh', { method: 'POST' }).then(async result => { setAccessToken(result.accessToken); setSelected(result.wallet.vpa); setAuthReady(true); await refresh(); }).catch(() => {});
     const socket = createSocketClient();
     socket.on('connect', () => setConnected(true)); socket.on('disconnect', () => setConnected(false));
     socket.on('mesh:update', update => { refresh().catch(() => {}); if (update.type === 'transaction:settled') { setNotice('A demo payment was settled successfully.'); setNoticeType('success'); } });
@@ -50,10 +45,10 @@ function App() {
   const meshAction = path => action(async () => { const result = await api(path, { method: 'POST' }); if (path.endsWith('flush')) setNotice(`${result.uploadsAttempted} bridge upload(s) processed. Check transaction status below.`); }, 'Mesh updated.');
   const addBeneficiary = () => action(async () => { await api('/beneficiaries', json({ ownerVpa: me.vpa, beneficiaryVpa: newContact.trim() })); setNewContact(''); }, 'Beneficiary saved.');
 
-  return !authReady ? <div className="auth-screen"><div className="auth-card"><a className="brand auth-brand" href="#home"><span className="brand-icon">M</span><span>meshpay<small>DEMO WALLET</small></span></a><div className="overline">A SMARTER WAY TO MOVE DEMO MONEY</div><h1>{authView==='signup'?'Create your wallet':'Welcome back'}</h1><p>Sign in to your secure MeshPay demo wallet.</p>{authView==='signup'&&<label>FULL NAME<input value={authForm.holderName} onChange={e=>setAuthForm({...authForm,holderName:e.target.value})} placeholder="Your name"/></label>}<label>EMAIL ADDRESS<input type="email" value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})} placeholder="you@example.com"/></label><label>PASSWORD<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="At least 8 characters"/></label>{authView==='signup'&&<label>4 DIGIT WALLET PIN<input type="password" maxLength="8" value={authForm.pin} onChange={e=>setAuthForm({...authForm,pin:e.target.value})}/></label>}<button className="primary full" disabled={authBusy} onClick={()=>authView==='signup'?authenticate('/auth/signup',authForm):authenticate('/auth/login',{email:authForm.email,password:authForm.password})}>{authBusy?'Please wait…':authView==='signup'?'Create account':'Sign in'} <span>→</span></button><div className="auth-switch">{authView==='signup'?'Already have a wallet?':'New to MeshPay?'} <button onClick={()=>setAuthView(authView==='signup'?'login':'signup')}>{authView==='signup'?'Sign in':'Create account'}</button></div><div className="demo-divider"><span/> OR TRY A DEMO WALLET <span/></div><label>CHOOSE DEMO ACCOUNT<select value={authForm.vpa} onChange={e=>setAuthForm({...authForm,vpa:e.target.value})}>{accounts.map(a=><option key={a.vpa} value={a.vpa}>{a.holderName} · {a.vpa}</option>)}</select></label><label>WALLET PIN<input type="password" value={authForm.pin} onChange={e=>setAuthForm({...authForm,pin:e.target.value})}/></label><button className="secondary full" disabled={authBusy} onClick={()=>authenticate('/auth/login',{vpa:authForm.vpa,pin:authForm.pin})}>Enter demo wallet</button><small className="auth-foot">Demo PIN: 1234 · Simulated balances only</small></div></div> : <div className="app-shell">
+  return !authReady ? <div className="auth-screen"><div className="auth-card"><a className="brand auth-brand" href="#home"><span className="brand-icon">M</span><span>meshpay<small>DEMO WALLET</small></span></a><div className="overline">A SMARTER WAY TO MOVE DEMO MONEY</div><h1>{authView==='signup'?'Create your wallet':'Welcome back'}</h1><p>Sign in to your secure MeshPay simulation wallet.</p>{authView==='signup'&&<label>FULL NAME<input value={authForm.holderName} onChange={e=>setAuthForm({...authForm,holderName:e.target.value})} placeholder="Your name"/></label>}<label>EMAIL ADDRESS<input type="email" value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})} placeholder="you@example.com"/></label><label>PASSWORD<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="At least 8 characters"/></label>{authView==='signup'&&<label>4 DIGIT WALLET PIN<input type="password" maxLength="8" value={authForm.pin} onChange={e=>setAuthForm({...authForm,pin:e.target.value})}/></label>}<button className="primary full" disabled={authBusy} onClick={()=>authView==='signup'?authenticate('/auth/register',authForm):authenticate('/auth/login',{email:authForm.email,password:authForm.password})}>{authBusy?'Please wait…':authView==='signup'?'Create account':'Sign in'} <span>→</span></button><div className="auth-switch">{authView==='signup'?'Already have a wallet?':'New to MeshPay?'} <button onClick={()=>setAuthView(authView==='signup'?'login':'signup')}>{authView==='signup'?'Sign in':'Create account'}</button></div><small className="auth-foot">Simulation only · no real UPI or banking access</small></div></div> : <div className="app-shell">
     <aside className="sidebar"><a className="brand" href="#home"><span className="brand-icon">M</span><span>meshpay<small>DEMO WALLET</small></span></a>
       <div className="workspace-label">WORKSPACE</div><nav>{['Overview','Send money','Transactions','Beneficiaries','Offline mesh','Admin'].map((item,i)=><button key={item} className={tab===item?'nav-item active':'nav-item'} onClick={()=>setTab(item)}><span>{['⌂','↗','▤','♧','⌁','⚙'][i]}</span>{item}{item==='Transactions'&&<small>{myTransactions.length}</small>}</button>)}</nav>
-      <div className="side-bottom"><div className="security-note"><span>◈</span><b>Safe demo environment</b><p>All balances are simulated. No real money moves.</p></div><div className="profile-mini"><div className="avatar">{me?.holderName?.[0]||'U'}</div><div><b>{me?.holderName||'Loading wallet'}</b><small>{me?.vpa||'demo account'}</small></div><button className="dots" onClick={()=>{localStorage.removeItem('meshpay_demo_user');localStorage.removeItem('meshpay_token');setAuthReady(false)}}>Sign out</button></div></div>
+      <div className="side-bottom"><div className="security-note"><span>◈</span><b>Safe demo environment</b><p>All balances are simulated. No real money moves.</p></div><div className="profile-mini"><div className="avatar">{me?.holderName?.[0]||'U'}</div><div><b>{me?.holderName||'Loading wallet'}</b><small>{me?.vpa||'demo account'}</small></div><button className="dots" onClick={()=>{api('/auth/logout',{method:'POST'}).catch(()=>{});setAccessToken(null);setAuthReady(false)}}>Sign out</button></div></div>
     </aside>
     <main className="main-area"><header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{tab}</b></div><div className="top-actions"><span className={`connection ${connected?'connected':''}`}><i/>{connected?'Live':'Connecting'}</span><button className="icon-button" aria-label="Notifications" onClick={()=>setTab('Transactions')}>♧<em/></button><button className="user-chip" onClick={()=>setSelected(me?.vpa==='alice@demo'?'bob@demo':'alice@demo')}><span className="avatar small">{me?.holderName?.[0]||'U'}</span><span>{me?.holderName||'Wallet'}</span><span>⌄</span></button></div></header>
       <div className="content"><div className="welcome-row"><div><div className="overline">SATURDAY, YOUR DEMO WALLET</div><h1>{tab==='Overview'?`Good day, ${me?.holderName||'there'}`:tab}</h1><p>Here’s what’s happening with your MeshPay wallet today.</p></div><button className="primary" onClick={()=>setTab('Send money')}>＋ Send money</button></div>
