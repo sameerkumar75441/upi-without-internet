@@ -11,7 +11,7 @@ const transactionSchema = new mongoose.Schema({
   initiatedAt: { type: Date, required: true, default: Date.now },
   settledAt: { type: Date },
   status: { type: String, enum: ["PENDING_SETTLEMENT", "SETTLED", "FAILED", "REJECTED", "DUPLICATE"], required: true, index: true },
-  channel: { type: String, enum: ["ONLINE", "OFFLINE_MESH", "TOPUP"], default: "OFFLINE_MESH" },
+  channel: { type: String, enum: ["ONLINE", "OFFLINE", "OFFLINE_MESH", "TOPUP"], default: "OFFLINE_MESH" },
   failureCode: { type: String, default: null },
   failureReason: { type: String, default: null },
   packetHash: { type: String, unique: true, sparse: true },

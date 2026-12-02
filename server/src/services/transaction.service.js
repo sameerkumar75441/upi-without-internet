@@ -23,7 +23,7 @@ export const publicTransaction = transaction => ({
 
 const nextTransactionId = () => `MP-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
-export async function settleOnlineTransfer({ senderWallet, receiverVpa, amount, pin, clientTransactionId }) {
+export async function settleOnlineTransfer({ senderWallet, receiverVpa, amount, pin, clientTransactionId, channel = "ONLINE" }) {
   if (!validAmount(amount)) return { error: "Enter an amount between ₹1 and ₹10,00,000.", status: 400 };
   if (!/^[0-9a-f-]{16,80}$/i.test(String(clientTransactionId || ""))) return { error: "A valid client transaction ID is required.", status: 400 };
 
@@ -48,7 +48,7 @@ export async function settleOnlineTransfer({ senderWallet, receiverVpa, amount, 
       if (!credited) throw Object.assign(new Error("Recipient wallet is unavailable."), { status: 409, code: "RECIPIENT_UNAVAILABLE" });
       transaction = await Transaction.create([{
         transactionId: nextTransactionId(), clientTransactionId, senderWalletId: sender._id, receiverWalletId: receiver._id,
-        senderVpa: sender.vpa, receiverVpa: receiver.vpa, amount: Number(amount), channel: "ONLINE", status: "SETTLED", initiatedAt: new Date(), settledAt: new Date(),
+        senderVpa: sender.vpa, receiverVpa: receiver.vpa, amount: Number(amount), channel, status: "SETTLED", initiatedAt: new Date(), settledAt: new Date(),
       }], { session }).then(rows => rows[0]);
     });
     return { transaction, duplicate };

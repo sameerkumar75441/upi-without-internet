@@ -31,6 +31,7 @@ import { authRouter } from "./routes/auth.routes.js";
 import { walletRouter } from "./routes/wallet.routes.js";
 import { transactionRouter } from "./routes/transaction.routes.js";
 import { beneficiaryRouter } from "./routes/beneficiary.routes.js";
+import { offlineRouter } from "./routes/offline.routes.js";
 import { healthCheck } from "./controllers/health.controller.js";
 import { authenticate } from "./middleware/authenticate.js";
 import { authorize } from "./middleware/authorize.js";
@@ -188,6 +189,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/wallets", walletRouter);
 app.use("/api/transactions", transactionRouter);
 app.use("/api/beneficiaries", beneficiaryRouter);
+app.use("/api/offline", offlineRouter);
 app.get("/health", healthCheck);
 app.get("/api/accounts", authenticate, async (req, res) => {
   const filter = req.user.role === "admin" ? {} : { _id: req.wallet._id };

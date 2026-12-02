@@ -10,6 +10,8 @@ export const env = {
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || "development-only-change-this-refresh-secret",
   accessTokenMinutes: Number(process.env.ACCESS_TOKEN_MINUTES || 15),
   refreshTokenDays: Number(process.env.REFRESH_TOKEN_DAYS || 14),
+  offlinePaymentTtlSeconds: Number(process.env.OFFLINE_PAYMENT_TTL_SECONDS || 86400),
+  offlineSyncBatchLimit: Number(process.env.OFFLINE_SYNC_BATCH_LIMIT || 25),
   cookieSecure: process.env.NODE_ENV === "production",
 };
 

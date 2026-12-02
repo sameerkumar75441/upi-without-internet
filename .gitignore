@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .phase3-build/
+.phase4-build/
 .env
 *.log
 mongo-pull.log
