@@ -5,6 +5,13 @@ const IV_BYTES = 12;
 let keyPair;
 
 export function initialiseKeys() {
+  const privateKeyBase64 = process.env.MESH_RSA_PRIVATE_KEY_BASE64;
+  if (privateKeyBase64) {
+    const privateKey = Buffer.from(privateKeyBase64, "base64").toString("utf8");
+    keyPair = { privateKey, publicKey: crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" }) };
+    return;
+  }
+  if (process.env.NODE_ENV === "production") throw new Error("MESH_RSA_PRIVATE_KEY_BASE64 must be configured in production.");
   keyPair = crypto.generateKeyPairSync("rsa", {
     modulusLength: 2048,
     publicKeyEncoding: { type: "spki", format: "pem" },

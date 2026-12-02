@@ -1,5 +1,5 @@
 const DB_NAME = "meshpay-offline-payments";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const PAYMENT_STORE = "offlinePayments";
 const META_STORE = "offlinePaymentMeta";
 
@@ -10,11 +10,14 @@ function openDatabase() {
     const open = indexedDB.open(DB_NAME, DB_VERSION);
     open.onupgradeneeded = () => {
       const db = open.result;
-      const payments = db.createObjectStore(PAYMENT_STORE, { keyPath: "localId" });
-      payments.createIndex("ownerVpa", "ownerVpa", { unique: false });
-      payments.createIndex("clientTransactionId", "clientTransactionId", { unique: true });
-      payments.createIndex("status", "status", { unique: false });
-      db.createObjectStore(META_STORE, { keyPath: "key" });
+      const payments = db.objectStoreNames.contains(PAYMENT_STORE)
+        ? open.transaction.objectStore(PAYMENT_STORE)
+        : db.createObjectStore(PAYMENT_STORE, { keyPath: "localId" });
+      if (!payments.indexNames.contains("ownerVpa")) payments.createIndex("ownerVpa", "ownerVpa", { unique: false });
+      if (!payments.indexNames.contains("ownerUserId")) payments.createIndex("ownerUserId", "ownerUserId", { unique: false });
+      if (!payments.indexNames.contains("clientTransactionId")) payments.createIndex("clientTransactionId", "clientTransactionId", { unique: true });
+      if (!payments.indexNames.contains("status")) payments.createIndex("status", "status", { unique: false });
+      if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE, { keyPath: "key" });
     };
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error || new Error("Could not open local payment storage."));
@@ -64,14 +67,21 @@ export async function addOfflinePayment(payment) { await withStore(PAYMENT_STORE
 export async function getOfflinePayment(localId) { return withStore(PAYMENT_STORE, "readonly", store => request(store.get(localId))); }
 export async function updateOfflinePayment(payment) { await withStore(PAYMENT_STORE, "readwrite", store => request(store.put(payment))); return payment; }
 export async function deleteOfflinePayment(localId) { await withStore(PAYMENT_STORE, "readwrite", store => request(store.delete(localId))); }
-export async function getOfflinePayments(ownerVpa) {
-  const rows = await withStore(PAYMENT_STORE, "readonly", store => request(store.index("ownerVpa").getAll(ownerVpa)));
+export async function getOfflinePayments(ownerUserId) {
+  const rows = await withStore(PAYMENT_STORE, "readonly", store => request(store.index("ownerUserId").getAll(ownerUserId)));
   return rows.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 }
 
-export async function markExpiredPayments(ownerVpa, now = Date.now()) {
-  const payments = await getOfflinePayments(ownerVpa);
+export async function markExpiredPayments(ownerUserId, now = Date.now()) {
+  const payments = await getOfflinePayments(ownerUserId);
   const changed = payments.filter(payment => new Date(payment.expiresAt).valueOf() <= now && !["SETTLED", "DUPLICATE", "REJECTED", "FAILED", "EXPIRED"].includes(payment.status));
   await Promise.all(changed.map(payment => updateOfflinePayment({ ...payment, status: "EXPIRED", lastError: "This offline payment expired before synchronization." })));
-  return getOfflinePayments(ownerVpa);
+  return getOfflinePayments(ownerUserId);
+}
+
+export async function recoverInterruptedSyncs(ownerUserId) {
+  const payments = await getOfflinePayments(ownerUserId);
+  const interrupted = payments.filter(payment => payment.status === "SYNCING");
+  await Promise.all(interrupted.map(payment => updateOfflinePayment({ ...payment, status: "QUEUED_OFFLINE", lastError: "Previous synchronization was interrupted. It is ready to retry." })));
+  return getOfflinePayments(ownerUserId);
 }
