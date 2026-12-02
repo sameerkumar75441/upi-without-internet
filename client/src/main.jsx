@@ -17,8 +17,9 @@ function App() {
   const [newContact, setNewContact] = useState('');
   const refresh = async () => {
     if (!getAccessToken()) return;
-    const [a,t,m] = await Promise.all([api('/accounts'), api('/transactions'), api('/mesh/state')]);
-    setAccounts(a); setTransactions(t); setMesh(m);
+    const [wallet, transactions, m] = await Promise.all([api('/wallets/me'), api('/transactions'), api('/mesh/state')]);
+    const a = [{ _id: wallet.wallet.id, vpa: wallet.wallet.vpa, holderName: wallet.wallet.vpa.split('@')[0], balance: wallet.wallet.balance }];
+    setAccounts(a); setTransactions(transactions.items || []); setMesh(m);
     if (!a.some(x => x.vpa === selected) && a[0]) setSelected(a[0].vpa);
   };
   const authenticate = async (path, body) => {
@@ -39,8 +40,8 @@ function App() {
   const myTransactions = transactions.filter(t => t.senderVpa === me?.vpa || t.receiverVpa === me?.vpa);
   const totals = useMemo(() => ({ settled: transactions.filter(t => t.status === 'SETTLED').length, pending: mesh?.pendingPackets || 0, volume: transactions.filter(t => t.status === 'SETTLED').reduce((s,t) => s + Number(t.amount),0) }), [transactions, mesh]);
   const action = async (fn, success) => { setBusy(true); try { await fn(); if (success) { setNotice(success); setNoticeType('success'); } await refresh(); } catch(e) { setNotice(e.message); setNoticeType('error'); } finally { setBusy(false); } };
-  const sendOnline = () => action(async () => { if (!me) throw new Error('Wallet is still loading.'); if (me.vpa === to) throw new Error('Choose a different recipient.'); await api('/wallet/transfer', json({ senderVpa: me.vpa, receiverVpa: to, amount: Number(amount), pin })); }, `Demo transfer of ${money(amount)} sent to ${to}.`);
-  const addDemo = () => action(async () => api('/wallet/topup', json({ vpa: me.vpa, amount: Number(addAmount) })), `${money(addAmount)} demo funds added.`);
+  const sendOnline = () => action(async () => { if (!me) throw new Error('Wallet is still loading.'); if (me.vpa === to) throw new Error('Choose a different recipient.'); const result = await api('/transactions/online', json({ receiverVpa: to, amount: Number(amount), pin, clientTransactionId: crypto.randomUUID() })); setNotice(`Transaction ${result.transaction.transactionId} settled successfully.`); }, `Demo transfer of ${money(amount)} sent to ${to}.`);
+  const addDemo = () => action(async () => api('/wallets/demo-topup', json({ amount: Number(addAmount) })), `${money(addAmount)} demo funds added.`);
   const meshSend = () => action(async () => { await api('/demo/send', json({ senderVpa: me.vpa, receiverVpa: to, amount: Number(amount), pin })); }, 'Encrypted packet injected. Run gossip, then bridge upload to settle.');
   const meshAction = path => action(async () => { const result = await api(path, { method: 'POST' }); if (path.endsWith('flush')) setNotice(`${result.uploadsAttempted} bridge upload(s) processed. Check transaction status below.`); }, 'Mesh updated.');
   const addBeneficiary = () => action(async () => { await api('/beneficiaries', json({ ownerVpa: me.vpa, beneficiaryVpa: newContact.trim() })); setNewContact(''); }, 'Beneficiary saved.');

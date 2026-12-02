@@ -28,6 +28,9 @@ import { createPublisher, createSocketServer } from "./config/socket.js";
 import { securityHeaders } from "./middleware/security.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
+import { walletRouter } from "./routes/wallet.routes.js";
+import { transactionRouter } from "./routes/transaction.routes.js";
+import { beneficiaryRouter } from "./routes/beneficiary.routes.js";
 import { healthCheck } from "./controllers/health.controller.js";
 import { authenticate } from "./middleware/authenticate.js";
 import { authorize } from "./middleware/authorize.js";
@@ -87,7 +90,7 @@ async function ingest(packet, bridgeNodeId, hopCount) {
   try {
     instruction = decrypt(packet.ciphertext);
   } catch {
-    await Transaction.updateOne({ packetHash, status: "PENDING" }, { $set: { status: "REJECTED", settledAt: new Date(), bridgeNodeId, hopCount } });
+    await Transaction.updateOne({ packetHash, status: "PENDING_SETTLEMENT" }, { $set: { status: "FAILED", failureCode: "DECRYPTION_FAILED", failureReason: "Packet could not be verified.", settledAt: new Date(), bridgeNodeId, hopCount } });
     return {
       outcome: "INVALID",
       packetHash,
@@ -97,7 +100,7 @@ async function ingest(packet, bridgeNodeId, hopCount) {
   }
   const age = (Date.now() - instruction.signedAt) / 1000;
   if (age > maxAge) {
-    await Transaction.updateOne({ packetHash, status: "PENDING" }, { $set: { status: "REJECTED", settledAt: new Date(), bridgeNodeId, hopCount } });
+    await Transaction.updateOne({ packetHash, status: "PENDING_SETTLEMENT" }, { $set: { status: "FAILED", failureCode: "PACKET_EXPIRED", failureReason: "Packet expired before settlement.", settledAt: new Date(), bridgeNodeId, hopCount } });
     return {
       outcome: "INVALID",
       packetHash,
@@ -106,7 +109,7 @@ async function ingest(packet, bridgeNodeId, hopCount) {
     };
   }
   if (age < -300) {
-    await Transaction.updateOne({ packetHash, status: "PENDING" }, { $set: { status: "REJECTED", settledAt: new Date(), bridgeNodeId, hopCount } });
+    await Transaction.updateOne({ packetHash, status: "PENDING_SETTLEMENT" }, { $set: { status: "FAILED", failureCode: "PACKET_FUTURE_DATED", failureReason: "Packet timestamp is invalid.", settledAt: new Date(), bridgeNodeId, hopCount } });
     return {
       outcome: "INVALID",
       packetHash,
@@ -138,11 +141,14 @@ async function ingest(packet, bridgeNodeId, hopCount) {
       if (!receiver)
         throw new Error(`Unknown receiver VPA: ${instruction.receiverVpa}`);
       const common = {
+        transactionId: `MP-MESH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        senderWalletId: knownSender._id,
+        receiverWalletId: receiver._id,
         packetHash,
         senderVpa: instruction.senderVpa,
         receiverVpa: instruction.receiverVpa,
         amount: instruction.amount,
-        signedAt: new Date(instruction.signedAt),
+        initiatedAt: new Date(instruction.signedAt),
         settledAt: new Date(),
         bridgeNodeId,
         hopCount,
@@ -164,8 +170,8 @@ async function ingest(packet, bridgeNodeId, hopCount) {
     };
   } catch (e) {
     await Transaction.updateOne(
-      { packetHash, status: "PENDING" },
-      { $set: { status: "REJECTED", settledAt: new Date(), bridgeNodeId, hopCount } },
+      { packetHash, status: "PENDING_SETTLEMENT" },
+      { $set: { status: "FAILED", failureCode: "SETTLEMENT_FAILED", failureReason: "Packet settlement failed.", settledAt: new Date(), bridgeNodeId, hopCount } },
     );
     return {
       outcome: "INVALID",
@@ -179,6 +185,9 @@ async function ingest(packet, bridgeNodeId, hopCount) {
 }
 app.use("/api", healthRouter);
 app.use("/api/auth", authRouter);
+app.use("/api/wallets", walletRouter);
+app.use("/api/transactions", transactionRouter);
+app.use("/api/beneficiaries", beneficiaryRouter);
 app.get("/health", healthCheck);
 app.get("/api/accounts", authenticate, async (req, res) => {
   const filter = req.user.role === "admin" ? {} : { _id: req.wallet._id };
@@ -283,7 +292,9 @@ app.post("/api/demo/send", authenticate, async (req, res) => {
       encrypt,
     );
     inject(startDevice, packet);
-    await Transaction.create({ packetHash: sha256(packet.ciphertext), senderVpa, receiverVpa, amount: Number(amount), signedAt: new Date(packet.createdAt), bridgeNodeId: "awaiting-bridge", hopCount: 0, status: "PENDING", channel: "OFFLINE_MESH" });
+    const [senderWallet, receiverWallet] = await Promise.all([Wallet.findOne({ vpa: senderVpa }), Wallet.findOne({ vpa: receiverVpa })]);
+    if (!senderWallet || !receiverWallet) throw new Error("Sender or receiver wallet is unavailable.");
+    await Transaction.create({ transactionId: `MP-MESH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, packetHash: sha256(packet.ciphertext), senderWalletId: senderWallet._id, receiverWalletId: receiverWallet._id, senderVpa, receiverVpa, amount: Number(amount), initiatedAt: new Date(packet.createdAt), bridgeNodeId: "awaiting-bridge", hopCount: 0, status: "PENDING_SETTLEMENT", channel: "OFFLINE_MESH" });
     const result = {
       packetId: packet.packetId,
       ciphertextPreview: `${packet.ciphertext.slice(0, 64)}...`,

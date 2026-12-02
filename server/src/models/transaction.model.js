@@ -1,16 +1,22 @@
 import mongoose from "mongoose";
 
 const transactionSchema = new mongoose.Schema({
-  packetHash: { type: String, required: true, unique: true, index: true },
-  senderVpa: { type: String, required: true },
-  receiverVpa: { type: String, required: true },
-  amount: { type: Number, required: true },
-  signedAt: { type: Date, required: true },
+  transactionId: { type: String, required: true, unique: true, index: true },
+  clientTransactionId: { type: String, unique: true, sparse: true, index: true },
+  senderWalletId: { type: mongoose.Schema.Types.ObjectId, ref: "Wallet", required: true, index: true },
+  receiverWalletId: { type: mongoose.Schema.Types.ObjectId, ref: "Wallet", required: true, index: true },
+  senderVpa: { type: String, required: true, index: true },
+  receiverVpa: { type: String, required: true, index: true },
+  amount: { type: Number, required: true, min: 0.01 },
+  initiatedAt: { type: Date, required: true, default: Date.now },
   settledAt: { type: Date },
-  bridgeNodeId: { type: String, required: true },
-  hopCount: { type: Number, required: true },
-  status: { type: String, enum: ["PENDING", "SETTLED", "REJECTED"], required: true },
+  status: { type: String, enum: ["PENDING_SETTLEMENT", "SETTLED", "FAILED", "REJECTED", "DUPLICATE"], required: true, index: true },
   channel: { type: String, enum: ["ONLINE", "OFFLINE_MESH", "TOPUP"], default: "OFFLINE_MESH" },
+  failureCode: { type: String, default: null },
+  failureReason: { type: String, default: null },
+  packetHash: { type: String, unique: true, sparse: true },
+  bridgeNodeId: { type: String },
+  hopCount: { type: Number },
 }, { versionKey: false, timestamps: true });
 
 export const Transaction = mongoose.model("Transaction", transactionSchema);
