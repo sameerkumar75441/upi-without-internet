@@ -4,9 +4,12 @@
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
     "lighthouse": "^12.8.2",
-    "playwright-core": "^1.65.2"
+    "playwright-core": "^1.65.2",
+    "prettier": "3.10.2"
   },
   "scripts": {
-    "lint": "eslint client/src client/public server/src server/test server/verify-phase5.mjs"
+    "lint": "eslint client/src client/public server/src server/test server/verify-phase5.mjs",
+    "format": "prettier --write **/*.{js,jsx,mjs,cjs,css,html,json}",
+    "format:check": "prettier --check **/*.{js,jsx,mjs,cjs,css,html,json}"
   }
 }

@@ -225,18 +225,16 @@ export async function verifyRealtime({
     );
     // Seed only nonfinancial fixtures in this run's isolated database to cross the page boundary.
     const { ObjectId } = (await import("mongoose")).default.Types;
-    await db
-      .collection("notifications")
-      .insertMany(
-        Array.from({ length: 26 }, () => ({
-          userId: new ObjectId(bob.user.id),
-          eventId: randomUUID(),
-          type: "SYSTEM_NOTIFICATION",
-          message: "Pagination fixture",
-          readAt: null,
-          createdAt: new Date(),
-        })),
-      );
+    await db.collection("notifications").insertMany(
+      Array.from({ length: 26 }, () => ({
+        userId: new ObjectId(bob.user.id),
+        eventId: randomUUID(),
+        type: "SYSTEM_NOTIFICATION",
+        message: "Pagination fixture",
+        readAt: null,
+        createdAt: new Date(),
+      })),
+    );
     const first = await request(
       "/notifications?type=SYSTEM_NOTIFICATION&page=1",
       null,

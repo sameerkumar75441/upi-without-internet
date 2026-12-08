@@ -79,18 +79,16 @@ async function filters({ request, db, token }) {
     clientTransactionId: "fixture-" + i,
     createdAt: new Date(Date.UTC(2026, 0, i + 1)),
   }));
-  await db
-    .collection("transactions")
-    .insertMany([
-      ...rows,
-      {
-        ...rows[0],
-        senderWalletId: b._id,
-        receiverWalletId: b._id,
-        transactionId: "filter.private",
-        clientTransactionId: "private",
-      },
-    ]);
+  await db.collection("transactions").insertMany([
+    ...rows,
+    {
+      ...rows[0],
+      senderWalletId: b._id,
+      receiverWalletId: b._id,
+      transactionId: "filter.private",
+      clientTransactionId: "private",
+    },
+  ]);
   const query =
     "/transactions?q=FILTER.&channel=ONLINE&direction=Sent&status=SETTLED&from=2026-01-01&until=2026-01-26&limit=20";
   const first = await request(query, null, token),

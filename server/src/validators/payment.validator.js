@@ -1,5 +1,9 @@
 export function isPositiveAmount(value) {
-  return Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 1000000;
+  return (
+    Number.isFinite(Number(value)) &&
+    Number(value) > 0 &&
+    Number(value) <= 1000000
+  );
 }
 
 export function isWalletPin(value) {

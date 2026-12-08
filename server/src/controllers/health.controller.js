@@ -1,7 +1,11 @@
 import { publicKeyBase64 } from "../services/crypto.service.js";
 
 export function healthCheck(_req, res) {
-  res.status(200).json({ status: "ok", service: "upi-offline-mesh-api", timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: "ok",
+    service: "upi-offline-mesh-api",
+    timestamp: new Date().toISOString(),
+  });
 }
 
 export function serverKey(_req, res) {
