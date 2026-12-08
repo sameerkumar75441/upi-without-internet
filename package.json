@@ -1,0 +1,12 @@
+{
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "lighthouse": "^12.8.2",
+    "playwright-core": "^1.65.2"
+  },
+  "scripts": {
+    "lint": "eslint client/src client/public server/src server/test server/verify-phase5.mjs"
+  }
+}

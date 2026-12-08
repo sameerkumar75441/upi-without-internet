@@ -3,8 +3,17 @@ import crypto from "node:crypto";
 const RSA_BYTES = 256;
 const IV_BYTES = 12;
 let keyPair;
+const retired = new Map();
+function loadRetiredKeys() {
+  retired.clear();
+  for (const encoded of (process.env.MESH_PREVIOUS_RSA_KEYS || "").split(",").filter(Boolean)) {
+    const key = crypto.createPrivateKey(Buffer.from(encoded, "base64"));
+    retired.set(sha256(Buffer.from(crypto.createPublicKey(key).export({type:"spki",format:"pem"})).toString("base64")), key);
+  }
+}
 
 export function initialiseKeys() {
+  loadRetiredKeys();
   const privateKeyBase64 = process.env.MESH_RSA_PRIVATE_KEY_BASE64;
   if (privateKeyBase64) {
     const privateKey = Buffer.from(privateKeyBase64, "base64").toString("utf8");
@@ -36,10 +45,12 @@ export function encrypt(instruction) {
   return Buffer.concat([wrapped, iv, encrypted]).toString("base64");
 }
 
-export function decrypt(ciphertext) {
+export function decrypt(ciphertext, keyId = sha256(publicKeyBase64())) {
   const data = Buffer.from(ciphertext, "base64");
   if (data.length <= RSA_BYTES + IV_BYTES + 16) throw new Error("ciphertext_too_short");
-  const aesKey = crypto.privateDecrypt({ key: keyPair.privateKey, oaepHash: "sha256", padding: crypto.constants.RSA_PKCS1_OAEP_PADDING }, data.subarray(0, RSA_BYTES));
+  const key = keyId === sha256(publicKeyBase64()) ? keyPair.privateKey : retired.get(keyId);
+  if (!key) throw new Error("unknown_key");
+  const aesKey = crypto.privateDecrypt({ key, oaepHash: "sha256", padding: crypto.constants.RSA_PKCS1_OAEP_PADDING }, data.subarray(0, RSA_BYTES));
   const iv = data.subarray(RSA_BYTES, RSA_BYTES + IV_BYTES);
   const encryptedAndTag = data.subarray(RSA_BYTES + IV_BYTES);
   const decipher = crypto.createDecipheriv("aes-256-gcm", aesKey, iv);

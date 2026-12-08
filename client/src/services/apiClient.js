@@ -7,7 +7,7 @@ export async function apiClient(path, options = {}) {
   try { response = await fetch(`${API_URL}${path}`, { ...options, headers, credentials: "include" }); }
   catch (error) { error.isNetworkError = true; throw error; }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || "Request failed");
+  if (!response.ok) throw Object.assign(new Error(body.error || "Request failed"), {status:response.status});
   return body;
 }
 

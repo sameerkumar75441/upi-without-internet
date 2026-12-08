@@ -19,4 +19,7 @@ const transactionSchema = new mongoose.Schema({
   hopCount: { type: Number },
 }, { versionKey: false, timestamps: true });
 
+transactionSchema.index({senderWalletId:1,createdAt:-1,_id:-1});
+transactionSchema.index({receiverWalletId:1,createdAt:-1,_id:-1});
+
 export const Transaction = mongoose.model("Transaction", transactionSchema);

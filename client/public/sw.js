@@ -12,6 +12,8 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   const request = event.request;
+  const pathname = new URL(request.url).pathname;
+  if (!["/", "/index.html"].includes(pathname) && !pathname.startsWith("/assets/")) return;
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).then(response => { const copy = response.clone(); caches.open(CACHE).then(cache => cache.put("/index.html", copy)); return response; }).catch(() => caches.match("/index.html")));
     return;

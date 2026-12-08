@@ -34,6 +34,7 @@ export async function settleOfflinePayment({ senderWallet, payment }) {
   if (invalid) return { error: invalid, status: invalid.includes("expired") ? 400 : 422, code: invalid.includes("expired") ? "PAYMENT_EXPIRED" : "INVALID_OFFLINE_PAYMENT" };
   if (!/^\d{4,8}$/.test(String(payment.pin || ""))) return { error: "Payment authorization is required to synchronize this queued payment.", status: 401, code: "PIN_REQUIRED" };
   return settleOnlineTransfer({
+    expiresAt: payment.expiresAt,
     senderWallet,
     receiverVpa: payment.receiverVpa,
     amount: payment.amount,

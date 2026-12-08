@@ -1,4 +1,6 @@
 import "dotenv/config";
+import {activity,admin} from "./routes/activity.routes.js";
+import {simulationRouter} from "./routes/simulation.routes.js";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -7,21 +9,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { Transaction, PacketClaim, User, Wallet, Beneficiary } from "./models/index.js";
-import {
-  initialiseKeys,
-  publicKeyBase64,
-  sha256,
-  encrypt,
-  decrypt,
-} from "./services/crypto.service.js";
-import {
-  createPacket,
-  inject,
-  state,
-  gossipOnce,
-  bridgeUploads,
-  resetMesh,
-} from "./services/mesh.service.js";
+import { initialiseKeys } from "./services/crypto.service.js";
 import { corsOptions, env } from "./config/env.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { createPublisher, createSocketServer } from "./config/socket.js";
@@ -52,7 +40,7 @@ const validAmount = value => Number.isFinite(Number(value)) && Number(value) > 0
 function ownsWallet(req, vpa) { return req.wallet?.vpa === vpa || req.user?.role === "admin"; }
 
 const demoAccounts = [
-  { vpa: "alice@demo", fullName: "Alice", email: "alice.demo@meshpay.local", balance: 5000, role: "admin" },
+  { vpa: "alice@demo", fullName: "Alice", email: "alice.demo@meshpay.local", balance: 5000, role: "user" },
   { vpa: "bob@demo", fullName: "Bob", email: "bob.demo@meshpay.local", balance: 1000, role: "user" },
   { vpa: "carol@demo", fullName: "Carol", email: "carol.demo@meshpay.local", balance: 2500, role: "user" },
   { vpa: "dave@demo", fullName: "Dave", email: "dave.demo@meshpay.local", balance: 500, role: "user" },
@@ -62,128 +50,12 @@ async function seed() {
     let user = await User.findOne({ email: account.email });
     if (!user) user = await User.create({ fullName: account.fullName, email: account.email, role: account.role, passwordHash: await bcrypt.hash("DemoPassword123", 12) });
     await Wallet.updateOne({ userId: user._id }, { $setOnInsert: { userId: user._id, vpa: account.vpa, balance: account.balance, pinHash: await bcrypt.hash("1234", 12) } }, { upsert: true });
-    if (account.role === "admin" && user.role !== "admin") { user.role = "admin"; await user.save(); }
+    if (user.role === "admin") {user.role="user";await user.save();}
   }
 }
-async function ingest(packet, bridgeNodeId, hopCount) {
-  const packetHash = sha256(packet.ciphertext || "");
-  try {
-    await PacketClaim.create({
-      packetHash,
-      expiresAt: new Date(Date.now() + claimTtl * 1000),
-    });
-  } catch (e) {
-    if (e.code === 11000)
-      return {
-        outcome: "DUPLICATE_DROPPED",
-        packetHash,
-        reason: null,
-        transactionId: null,
-      };
-    return {
-      outcome: "INVALID",
-      packetHash: "?",
-      reason: `internal_error: ${e.message}`,
-      transactionId: null,
-    };
-  }
-  let instruction;
-  try {
-    instruction = decrypt(packet.ciphertext);
-  } catch {
-    await Transaction.updateOne({ packetHash, status: "PENDING_SETTLEMENT" }, { $set: { status: "FAILED", failureCode: "DECRYPTION_FAILED", failureReason: "Packet could not be verified.", settledAt: new Date(), bridgeNodeId, hopCount } });
-    return {
-      outcome: "INVALID",
-      packetHash,
-      reason: "decryption_failed",
-      transactionId: null,
-    };
-  }
-  const age = (Date.now() - instruction.signedAt) / 1000;
-  if (age > maxAge) {
-    await Transaction.updateOne({ packetHash, status: "PENDING_SETTLEMENT" }, { $set: { status: "FAILED", failureCode: "PACKET_EXPIRED", failureReason: "Packet expired before settlement.", settledAt: new Date(), bridgeNodeId, hopCount } });
-    return {
-      outcome: "INVALID",
-      packetHash,
-      reason: "stale_packet",
-      transactionId: null,
-    };
-  }
-  if (age < -300) {
-    await Transaction.updateOne({ packetHash, status: "PENDING_SETTLEMENT" }, { $set: { status: "FAILED", failureCode: "PACKET_FUTURE_DATED", failureReason: "Packet timestamp is invalid.", settledAt: new Date(), bridgeNodeId, hopCount } });
-    return {
-      outcome: "INVALID",
-      packetHash,
-      reason: "future_dated",
-      transactionId: null,
-    };
-  }
-  const session = await mongoose.startSession();
-  try {
-    let transaction;
-    await session.withTransaction(async () => {
-      // Keep the Java service's error distinction: an unknown VPA is invalid,
-      // while a known account with too little balance gets a rejected ledger row.
-      const knownSender = await Wallet.findOne({ vpa: instruction.senderVpa })
-        .select("+pinHash")
-        .session(session);
-      if (!knownSender)
-        throw new Error(`Unknown sender VPA: ${instruction.senderVpa}`);
-      if (!(await bcrypt.compare(String(instruction.pin || ""), knownSender.pinHash)))
-        throw new Error("invalid_pin");
-      const sender = await Wallet.findOneAndUpdate(
-        { vpa: instruction.senderVpa, balance: { $gte: instruction.amount } },
-        { $inc: { balance: -instruction.amount } },
-        { new: true, session },
-      );
-      const receiver = await Wallet.findOne({
-        vpa: instruction.receiverVpa,
-      }).session(session);
-      if (!receiver)
-        throw new Error(`Unknown receiver VPA: ${instruction.receiverVpa}`);
-      const common = {
-        transactionId: `MP-MESH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-        senderWalletId: knownSender._id,
-        receiverWalletId: receiver._id,
-        packetHash,
-        senderVpa: instruction.senderVpa,
-        receiverVpa: instruction.receiverVpa,
-        amount: instruction.amount,
-        initiatedAt: new Date(instruction.signedAt),
-        settledAt: new Date(),
-        bridgeNodeId,
-        hopCount,
-        channel: "OFFLINE_MESH",
-      };
-      const finalStatus = sender ? "SETTLED" : "REJECTED";
-      if (sender) await Wallet.updateOne({ _id: receiver._id }, { $inc: { balance: instruction.amount } }, { session });
-      transaction = await Transaction.findOneAndUpdate(
-        { packetHash },
-        { $set: { ...common, status: finalStatus } },
-        { new: true, upsert: true, session, setDefaultsOnInsert: true },
-      );
-    });
-    return {
-      outcome: transaction.status === "SETTLED" ? "SETTLED" : "REJECTED",
-      packetHash,
-      reason: null,
-      transactionId: transaction._id.toString(),
-    };
-  } catch (e) {
-    await Transaction.updateOne(
-      { packetHash, status: "PENDING_SETTLEMENT" },
-      { $set: { status: "FAILED", failureCode: "SETTLEMENT_FAILED", failureReason: "Packet settlement failed.", settledAt: new Date(), bridgeNodeId, hopCount } },
-    );
-    return {
-      outcome: "INVALID",
-      packetHash,
-      reason: `internal_error: ${e.message}`,
-      transactionId: null,
-    };
-  } finally {
-    await session.endSession();
-  }
-}
+app.use("/api/simulation",simulationRouter);
+app.use("/api/notifications",activity);
+app.use("/api/admin",admin);
 app.use("/api", healthRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/wallets", walletRouter);
@@ -200,9 +72,6 @@ app.get("/api/transactions", authenticate, async (req, res) => {
   const filter = req.user.role === "admin" ? {} : { $or: [{ senderVpa: req.wallet.vpa }, { receiverVpa: req.wallet.vpa }] };
   res.json(await Transaction.find(filter).sort({ _id: -1 }).limit(50).lean());
 });
-app.get("/api/mesh/state", authenticate, async (_, res) =>
-  res.json(state(await PacketClaim.countDocuments())),
-);
 app.get("/api/wallet/:vpa", authenticate, async (req, res) => {
   if (!ownsWallet(req, req.params.vpa)) return res.status(403).json({ error: "You can only view your own wallet." });
   const wallet = await Wallet.findOne({ vpa: req.params.vpa }).populate("userId", "fullName email role").lean();
@@ -270,79 +139,7 @@ app.post("/api/beneficiaries", authenticate, async (req, res) => {
   const saved = await Beneficiary.findOneAndUpdate({ ownerWalletId: owner._id, beneficiaryVpa }, { $setOnInsert: { ownerWalletId: owner._id, beneficiaryWalletId: beneficiary._id, beneficiaryVpa, displayName: beneficiary.userId?.fullName || beneficiaryVpa, isVerified: true } }, { new: true, upsert: true });
   res.status(201).json({ status: "beneficiary saved", beneficiary: saved });
 });
-app.post("/api/demo/send", authenticate, async (req, res) => {
-  try {
-    const {
-      senderVpa,
-      receiverVpa,
-      amount,
-      pin,
-      ttl = 5,
-      startDevice = "phone-alice",
-    } = req.body;
-    if (!ownsWallet(req, senderVpa)) return res.status(403).json({ error: "You can only create a packet from your own wallet." });
-    if (!senderVpa || !receiverVpa || senderVpa === receiverVpa || !validAmount(amount) || !pin)
-      return res.status(400).json({
-        error: "senderVpa, receiverVpa, positive amount and pin are required",
-      });
-    const packet = createPacket(
-      senderVpa,
-      receiverVpa,
-      amount,
-      pin,
-      ttl,
-      encrypt,
-    );
-    inject(startDevice, packet);
-    const [senderWallet, receiverWallet] = await Promise.all([Wallet.findOne({ vpa: senderVpa }), Wallet.findOne({ vpa: receiverVpa })]);
-    if (!senderWallet || !receiverWallet) throw new Error("Sender or receiver wallet is unavailable.");
-    await Transaction.create({ transactionId: `MP-MESH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, packetHash: sha256(packet.ciphertext), senderWalletId: senderWallet._id, receiverWalletId: receiverWallet._id, senderVpa, receiverVpa, amount: Number(amount), initiatedAt: new Date(packet.createdAt), bridgeNodeId: "awaiting-bridge", hopCount: 0, status: "PENDING_SETTLEMENT", channel: "OFFLINE_MESH" });
-    const result = {
-      packetId: packet.packetId,
-      ciphertextPreview: `${packet.ciphertext.slice(0, 64)}...`,
-      ttl: packet.ttl,
-      injectedAt: startDevice,
-    };
-    publish("packet_injected", result);
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-app.post("/api/mesh/gossip", authenticate, (_, res) => {
-  const result = gossipOnce();
-  publish("gossip_completed", result);
-  res.json(result);
-});
-app.post("/api/mesh/flush", authenticate, async (_, res) => {
-  const uploads = bridgeUploads();
-  const results = await Promise.all(
-    uploads.map(({ packet, bridgeNodeId }) =>
-      ingest(packet, bridgeNodeId, 5 - packet.ttl).then((r) => ({
-        bridgeNode: bridgeNodeId,
-        packetId: packet.packetId.slice(0, 8),
-        ...r,
-      })),
-    ),
-  );
-  const result = { uploadsAttempted: uploads.length, results };
-  for (const item of results) {
-    if (item.transactionId) {
-      const transaction = await Transaction.findById(item.transactionId).lean();
-      if (transaction) publish("wallet:update", { type: "offline_settlement", transactionId: transaction._id, senderVpa: transaction.senderVpa, receiverVpa: transaction.receiverVpa });
-    }
-  }
-  publish("bridge_processed", result);
-  res.json(result);
-});
-app.post("/api/mesh/reset", authenticate, async (_, res) => {
-  resetMesh();
-  await PacketClaim.deleteMany({});
-  publish("mesh_reset");
-  res.json({ status: "mesh and idempotency cache cleared" });
-});
 app.post("/api/demo/reset-all", authenticate, authorize("admin"), async (req, res) => {
-  resetMesh();
   await PacketClaim.deleteMany({});
   const demoVpas = demoAccounts.map(account => account.vpa);
   await Transaction.deleteMany({ $or: [{ senderVpa: { $in: demoVpas } }, { receiverVpa: { $in: demoVpas } }] });
@@ -356,15 +153,6 @@ app.post("/api/demo/reset-all", authenticate, authorize("admin"), async (req, re
     pinHint: "All demo accounts use PIN 1234",
   });
 });
-app.post("/api/bridge/ingest", async (req, res) =>
-  res.json(
-    await ingest(
-      req.body,
-      req.get("X-Bridge-Node-Id") || "unknown",
-      Number(req.get("X-Hop-Count") || 0),
-    ),
-  ),
-);
 connectDatabase()
   .then(async () => {
     await seed();

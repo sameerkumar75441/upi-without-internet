@@ -1,4 +1,5 @@
 const splitOrigins = value => value.split(",").map(origin => origin.trim()).filter(Boolean);
+if(process.env.NODE_ENV==="production"&&["JWT_ACCESS_SECRET","JWT_REFRESH_SECRET"].some(k=>!process.env[k]||process.env[k].length<32||process.env[k].startsWith("development-only")))throw Error("Configure strong JWT secrets for production.");
 
 export const env = {
   port: Number(process.env.PORT || 8080),
@@ -20,7 +21,7 @@ export const corsOptions = {
     if (!origin || env.allowedOrigins.includes(origin)) return callback(null, true);
     return callback(new Error("Origin not allowed by CORS"));
   },
-  methods: ["GET", "POST"],
+  methods: ["GET", "POST","PATCH","DELETE"],
   allowedHeaders: ["Content-Type", "Authorization", "X-Bridge-Node-Id", "X-Hop-Count"],
   credentials: true,
 };
