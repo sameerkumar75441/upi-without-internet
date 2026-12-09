@@ -52,6 +52,13 @@ const transactionSchema = new mongoose.Schema(
   { versionKey: false, timestamps: true },
 );
 
+// Older installations have a non-sparse unique packetHash index.
+transactionSchema.pre("validate", function () {
+  if (this.isNew && this.packetHash == null && this.transactionId) {
+    this.packetHash = "ledger:" + this.transactionId;
+  }
+});
+
 transactionSchema.index({ senderWalletId: 1, createdAt: -1, _id: -1 });
 transactionSchema.index({ receiverWalletId: 1, createdAt: -1, _id: -1 });
 
